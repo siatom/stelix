@@ -112,3 +112,7 @@ AI 助手会把同一轮的写操作集中成一批，逐项展示影响范围�
 ## 许可证
 
 Stelix 以 [MIT 许可证](LICENSE) 发布。
+
+## 外部项目与服务引用
+
+本文档及 Stelix 会提及 Everything、[goz](https://github.com/mustafaahci/goz)（Windows NTFS 即时文件搜索引擎）、百度网盘、迅雷云盘、OpenAI、Anthropic、Gemini 等第三方产品、服务或项目，用于介绍相关项目、支持的集成或兼容性。相关名称及商标归各自权利人所有。Stelix 是独立项目，与上述服务提供方或项目不存在隶属或背书关系。使用第三方服务可能需要单独注册账号、提供凭据或支付费用，并须遵守服务提供方的条款。
