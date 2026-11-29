@@ -16,6 +16,7 @@ export const useSearchStore = defineStore('search', () => {
   const typeLabel = computed(() => typeKey.value ? categoryLabel(typeKey.value) : null)
   /** 是否已执行过一次查询（用于只在有结果时才展示命中数） */
   const searched = ref(false)
+  let requestId = 0
 
   /** 类型筛选 → 查询字段（文件夹 → isDir；其余 → 扩展名白名单） */
   function typeFields(): Pick<SearchQuery, 'isDir' | 'ext'> {
@@ -29,6 +30,7 @@ export const useSearchStore = defineStore('search', () => {
   }
 
   async function run(text?: string) {
+    const currentRequest = ++requestId
     if (text !== undefined) query.value = text
     const trimmed = query.value.trim()
     // 无关键词且无类型筛选时清空；只有类型筛选（空关键词）也照常查询
@@ -45,19 +47,25 @@ export const useSearchStore = defineStore('search', () => {
     error.value = null
     const t0 = performance.now()
     try {
-      hits.value = await api.searchFiles(q)
+      const nextHits = await api.searchFiles(q)
+      if (currentRequest !== requestId) return
+      hits.value = nextHits
       elapsedMs.value = performance.now() - t0
     } catch (e) {
+      if (currentRequest !== requestId) return
       error.value = String(e)
       hits.value = []
     } finally {
-      searching.value = false
+      if (currentRequest === requestId) searching.value = false
     }
   }
 
   function clear() {
+    requestId += 1
+    searching.value = false
     query.value = ''
     hits.value = []
+    elapsedMs.value = 0
     error.value = null
     searched.value = false
   }

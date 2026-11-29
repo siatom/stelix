@@ -67,8 +67,13 @@ const scanPercent = computed(() => {
 })
 
 const placeholder = computed(() => (scope.value === 'global' ? t('搜索文件…') : t('筛选当前目录…')))
+const fastIndexedSearch = computed(() =>
+  isWindows && (ui.searchBackend === 'goz' || (ui.searchBackend === 'everything' && ui.usingEverything)),
+)
 const syntaxHint = computed(() =>
-  scope.value === 'global' ? t('Enter 搜索 · 支持 ext: size: 语法') : t('Enter 应用筛选'),
+  scope.value === 'global'
+    ? (fastIndexedSearch.value ? t('输入时实时搜索 · 支持 ext: size: 语法') : t('Enter 搜索 · 支持 ext: size: 语法'))
+    : t('Enter 应用筛选'),
 )
 const resultMeta = computed(() => {
   if (scope.value !== 'global' || search.searching || !search.searched) return ''
@@ -167,6 +172,24 @@ watch(
 
 let requestId = 0
 let resultTabId: string | undefined
+let inputSearchTimer: ReturnType<typeof setTimeout> | undefined
+
+watch(
+  () => [text.value, scope.value, fastIndexedSearch.value] as const,
+  ([value, currentScope, fast]) => {
+    if (inputSearchTimer) clearTimeout(inputSearchTimer)
+    if (currentScope !== 'global' || !fast) return
+    if (!value.trim() && !search.typeKey) {
+      requestId += 1
+      search.clear()
+      return
+    }
+    // 给连续输入留出短暂间隔，避免每个按键都启动一次索引查询。
+    inputSearchTimer = setTimeout(() => {
+      void runGlobalSearch(value)
+    }, 250)
+  },
+)
 
 async function runGlobalSearch(value: string) {
   const trimmed = value.trim()
@@ -264,7 +287,10 @@ onMounted(() => {
   document.addEventListener('pointerdown', onDocPointerDown, true)
   consumeFocusRequest()
 })
-onUnmounted(() => document.removeEventListener('pointerdown', onDocPointerDown, true))
+onUnmounted(() => {
+  document.removeEventListener('pointerdown', onDocPointerDown, true)
+  if (inputSearchTimer) clearTimeout(inputSearchTimer)
+})
 
 /** 输入法组合输入时按 Enter 是在确认候选词，不应触发搜索 */
 function onEnter(event: KeyboardEvent) {
@@ -283,6 +309,7 @@ function onEscape() {
 
 /** 「搜索」按钮与 Enter 共用的提交入口 */
 async function submit() {
+  if (inputSearchTimer) clearTimeout(inputSearchTimer)
   closeTypeMenu()
   if (scope.value === 'current') {
     requestId += 1
