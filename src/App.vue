@@ -500,7 +500,7 @@ onBeforeUnmount(() => {
 .titlebar-right {
   position: absolute;
   top: 0;
-  right: 10px;
+  right: 0;
   bottom: 0;
   justify-content: flex-end;
 }
@@ -529,6 +529,7 @@ onBeforeUnmount(() => {
 .titlebar-button:hover {
   background: transparent;
   color: var(--fg);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 18%);
   transform: translateY(-1px);
 }
 .titlebar-button:active {
@@ -547,7 +548,7 @@ onBeforeUnmount(() => {
 .titlebar-button.close-button:hover {
   color: #d94b4b;
   background: transparent;
-  box-shadow: none;
+  box-shadow: 0 2px 10px rgb(217 75 75 / 42%);
 }
 .titlebar-context-menu {
   position: fixed;
