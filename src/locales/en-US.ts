@@ -182,6 +182,7 @@ export default {
   "搜索文件…": "Search files…",
   "筛选当前目录…": "Filter current folder…",
   "Enter 搜索 · 支持 ext: size: 语法": "Press Enter to search · ext: and size: supported",
+  "输入时实时搜索 · 支持 ext: size: 语法": "Search as you type · ext: and size: supported",
   "Enter 应用筛选": "Press Enter to apply filter",
   "项": "items",
   "按类型": "By type",
