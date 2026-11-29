@@ -552,6 +552,7 @@ fn goz_search(query: &SearchQuery) -> Option<Vec<SearchHit>> {
     #[derive(serde::Deserialize)]
     struct Item {
         path: String,
+        #[serde(default)]
         size: u64,
         mtime_ft: u64,
         is_dir: bool,
