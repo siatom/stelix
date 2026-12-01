@@ -151,6 +151,10 @@ The workflow creates a draft. Review all platform assets before publishing it on
 - Tauri 2 and Rust
 - russh for SFTP and SSH terminal support
 
+## Third-party names and services
+
+This project references third-party products, services, and projects, including Everything, [goz](https://github.com/mustafaahci/goz) (an instant file-search engine for Windows NTFS), Baidu Netdisk, Xunlei Cloud Drive, OpenAI, Anthropic, and Gemini, to describe related projects, supported integrations, or compatibility. These names and their respective trademarks belong to their owners. Stelix is an independent project and is not affiliated with or endorsed by those providers or projects. Use of third-party services may require separate accounts, credentials, or fees, and is subject to each provider's terms.
+
 ## License
 
 Stelix is released under the [MIT License](LICENSE).
