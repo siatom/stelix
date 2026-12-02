@@ -725,5 +725,8 @@ export default {
   "名称不能以空格或点结尾": "Name cannot end with a space or period",
   "名称不能超过 255 个字符": "Name cannot exceed 255 characters",
   "文件夹": "Folder",
-  "文件": "File"
+  "文件": "File",
+  "表格": "Table",
+  "文本": "Text",
+  "CSV 显示方式": "CSV view mode"
 } as const

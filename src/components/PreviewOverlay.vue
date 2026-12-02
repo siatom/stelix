@@ -84,6 +84,59 @@ const textPreview = ref<TextPreview | null>(null)
 const textLoading = ref(false)
 const textError = ref<string | null>(null)
 const wrap = ref(false)
+const highlightedCsvColumn = ref<number | null>(null)
+const csvView = ref<'table' | 'text'>('table')
+const isCsv = computed(() => ['csv', 'tsv'].includes((item.value?.ext ?? '').toLowerCase()))
+const csvDelimiter = computed(() => {
+  if ((item.value?.ext ?? '').toLowerCase() === 'tsv') return '\t'
+  const sample = (textPreview.value?.text ?? '').split(/\r?\n/, 5).slice(0, 5).join('\n')
+  return [',', ';', '\t'].sort((a, b) => sample.split(b).length - sample.split(a).length)[0] ?? ','
+})
+const csvRows = computed(() => {
+  const source = textPreview.value?.text
+  if (!isCsv.value || !source || textPreview.value?.binary) return [] as string[][]
+  const delimiter = csvDelimiter.value
+  const rows: string[][] = []
+  let row: string[] = [], cell = '', quoted = false
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i]!
+    if (ch === '"') {
+      if (quoted && source[i + 1] === '"') { cell += '"'; i++ }
+      else quoted = !quoted
+    } else if (ch === delimiter && !quoted) { row.push(cell); cell = '' }
+    else if ((ch === '\n' || ch === '\r') && !quoted) {
+      if (ch === '\r' && source[i + 1] === '\n') i++
+      row.push(cell); rows.push(row); row = []; cell = ''
+    } else cell += ch
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row) }
+  const visibleRows = rows.slice(0, 400)
+  const width = Math.min(40, Math.max(0, ...visibleRows.map(r => r.length)))
+  return visibleRows.map(r => Array.from({ length: width }, (_, i) => r[i] ?? ''))
+})
+const csvTextHtml = computed(() => {
+  const source = textPreview.value?.text ?? ''
+  if (!isCsv.value || textPreview.value?.binary) return ''
+  const escapeHtml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+  let html = '', field = '', column = 0, quoted = false
+  const flush = () => { html += `<span class="csv-col-${column % 6}">${escapeHtml(field)}</span>`; field = '' }
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i]!
+    if (ch === '"') {
+      field += ch
+      if (quoted && source[i + 1] === '"') field += source[++i]!
+      else quoted = !quoted
+    } else if (ch === csvDelimiter.value && !quoted) {
+      flush(); html += escapeHtml(ch); column++
+    } else if ((ch === '\n' || ch === '\r') && !quoted) {
+      flush(); html += ch
+      if (ch === '\r' && source[i + 1] === '\n') html += source[++i]!
+      column = 0
+    } else field += ch
+  }
+  flush()
+  return html
+})
 /** 刚复制完内容的短暂反馈（按钮变成「已复制」）。 */
 const copied = ref(false)
 let copiedTimer: number | undefined
@@ -962,6 +1015,10 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="pv-actions">
+          <div v-if="isCsv && textPreview && !textPreview.binary" class="pv-view-switch" role="group" :aria-label="t('CSV 显示方式', 'CSV view mode')">
+            <button type="button" :class="{ active: csvView === 'table' }" :aria-pressed="csvView === 'table'" @click="csvView = 'table'">{{ t('表格') }}</button>
+            <button type="button" :class="{ active: csvView === 'text' }" :aria-pressed="csvView === 'text'" @click="csvView = 'text'">{{ t('文本') }}</button>
+          </div>
           <template v-if="kind === 'image' && !imageError">
             <template v-if="editableImage">
               <span class="pv-save-actions" :class="{ visible: imageDirty }" aria-live="polite">
@@ -1076,7 +1133,14 @@ onBeforeUnmount(() => {
               <button type="button" class="pv-primary" @click="openExternal">{{ t('用默认应用打开') }}</button>
             </div>
             <div v-else class="pv-text-wrap">
-              <div v-if="kind === 'markdown' && mdView === 'preview'" class="pv-md" data-native-context-menu v-html="mdHtml" />
+              <template v-if="isCsv">
+                <div v-if="csvView === 'table'" class="pv-csv-scroll">
+                  <table class="pv-csv"><thead><tr><th v-for="(_, col) in csvRows[0] ?? []" :key="col" :class="{ selected: highlightedCsvColumn === col }"><button type="button" @click="highlightedCsvColumn = highlightedCsvColumn === col ? null : col">{{ csvRows[0]?.[col] || `Column ${col + 1}` }}</button></th></tr></thead>
+                    <tbody><tr v-for="(row, rowIndex) in csvRows.slice(1)" :key="rowIndex"><td v-for="(value, col) in row" :key="col" :class="{ selected: highlightedCsvColumn === col }">{{ value }}</td></tr></tbody></table>
+                </div>
+                <pre v-else class="pv-text" :class="{ wrap }" data-native-context-menu><code class="pv-csv-text" v-html="csvTextHtml"></code></pre>
+              </template>
+              <div v-else-if="kind === 'markdown' && mdView === 'preview'" class="pv-md" data-native-context-menu v-html="mdHtml" />
               <pre v-else class="pv-text" :class="{ wrap }" data-native-context-menu><code v-if="codeHtml" class="hljs" v-html="codeHtml"></code><template v-else>{{ textPreview?.text ?? '' }}</template></pre>
               <div v-if="textPreview?.truncated" class="pv-truncated">
                 {{ t(`文件较大，仅显示前 ${formatSize(TEXT_LIMIT)}（共 ${formatSize(textPreview.size)}），复制内容也只含已加载部分`, `Large file: showing ${formatSize(TEXT_LIMIT)} of ${formatSize(textPreview.size)}. Copy includes only the loaded portion.`) }}
@@ -1327,6 +1391,17 @@ onBeforeUnmount(() => {
   cursor: default;
 }
 
+.pv-view-switch {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 5px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-app);
+}
+.pv-actions .pv-view-switch button { height: 22px; padding: 0 8px; border-radius: calc(var(--radius) - 2px); }
+
 .pv-action-separator {
   width: 1px;
   height: 16px;
@@ -1547,6 +1622,21 @@ onBeforeUnmount(() => {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.pv-csv-scroll { flex: 1; min-height: 0; overflow: auto; }
+.pv-csv { border-collapse: separate; border-spacing: 0; min-width: 100%; color: var(--fg); font: 0.8333rem/1.5 var(--font-mono, 'Cascadia Mono', 'Consolas', monospace); }
+.pv-csv th, .pv-csv td { padding: 7px 10px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); text-align: left; white-space: pre; }
+.pv-csv th { position: sticky; top: 0; z-index: 1; padding: 0; background: var(--bg-panel); }
+.pv-csv th:first-child, .pv-csv td:first-child { border-left: 1px solid var(--border); }
+.pv-csv th button { width: 100%; padding: 8px 10px; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 650; text-align: left; cursor: pointer; }
+.pv-csv th.selected, .pv-csv td.selected { background: color-mix(in srgb, var(--accent) 15%, var(--bg-panel)); }
+.pv-csv th.selected button { color: var(--accent); }
+.pv-csv-text :deep(.csv-col-0) { background: color-mix(in srgb, var(--code-function) 18%, var(--bg-app)); }
+.pv-csv-text :deep(.csv-col-1) { background: color-mix(in srgb, var(--code-string) 18%, var(--bg-app)); }
+.pv-csv-text :deep(.csv-col-2) { background: color-mix(in srgb, var(--code-number) 18%, var(--bg-app)); }
+.pv-csv-text :deep(.csv-col-3) { background: color-mix(in srgb, var(--code-keyword) 18%, var(--bg-app)); }
+.pv-csv-text :deep(.csv-col-4) { background: color-mix(in srgb, var(--code-meta) 18%, var(--bg-app)); }
+.pv-csv-text :deep(.csv-col-5) { background: color-mix(in srgb, var(--code-type) 18%, var(--bg-app)); }
 
 .pv-text code {
   font-family: inherit;
