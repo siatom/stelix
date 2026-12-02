@@ -6,6 +6,7 @@ import { computed } from 'vue'
 import { usePaneStore } from '../../stores/pane'
 import Icon from '../icons/Icon.vue'
 import { t } from '../../i18n'
+import { combos, formatCombo } from '../../stores/shortcuts'
 
 const props = defineProps<{ paneId: string }>()
 
@@ -15,21 +16,22 @@ const isVirtual = computed(() => {
   const tab = pane?.tabs.find((item) => item.id === pane.activeTabId) ?? pane?.tabs[0]
   return tab?.kind === 'trash' || tab?.kind === 'computer'
 })
+const actionTitle = (label: string, id: string) => `${t(label)} (${formatCombo(combos.value[id])})`
 </script>
 
 <template>
   <div class="pane-toolbar">
     <div class="group">
-      <button :title="t('后退')" :disabled="!paneStore.canGoBack(paneId)" @click="paneStore.goBack(paneId)">
+      <button :title="actionTitle('后退', 'navigate-back')" :disabled="!paneStore.canGoBack(paneId)" @click="paneStore.goBack(paneId)">
         <Icon name="arrow-left" :size="15" />
       </button>
-      <button :title="t('前进')" :disabled="!paneStore.canGoForward(paneId)" @click="paneStore.goForward(paneId)">
+      <button :title="actionTitle('前进', 'navigate-forward')" :disabled="!paneStore.canGoForward(paneId)" @click="paneStore.goForward(paneId)">
         <Icon name="arrow-right" :size="15" />
       </button>
-      <button :title="t('上级目录')" :disabled="isVirtual" @click="paneStore.goUp(paneId)">
+      <button :title="actionTitle('上级目录', 'navigate-up')" :disabled="isVirtual" @click="paneStore.goUp(paneId)">
         <Icon name="arrow-up" :size="15" />
       </button>
-      <button :title="t('刷新')" @click="paneStore.refresh(paneId)">
+      <button :title="actionTitle('刷新', 'refresh')" @click="paneStore.refresh(paneId)">
         <Icon name="refresh" :size="15" />
       </button>
     </div>
