@@ -12,16 +12,18 @@ import { convertFileSrc } from '@tauri-apps/api/core'
 import { openPath } from '@tauri-apps/plugin-opener'
 import { save as saveDialog } from '@tauri-apps/plugin-dialog'
 import { api } from '../api'
-import { usePreviewStore } from '../stores/preview'
+import { previewKindOf, usePreviewStore } from '../stores/preview'
 import { useUiStore } from '../stores/ui'
 import type { TextPreview } from '../types'
+import type { PreviewItem } from '../stores/preview'
 import type { Cell as ExcelCell, Color as ExcelColor, Workbook as ExcelWorkbook } from 'exceljs'
 import { renderMarkdown } from './ai/markdown'
 import Icon from './icons/Icon.vue'
+import FileIcon from './icons/FileIcon.vue'
 import MacWindowLights from './MacWindowLights.vue'
 import { IS_MACOS } from '../utils/platform'
 import type { IconName } from './icons/paths'
-import { formatSize, formatTime } from './Pane/utils'
+import { fileKind, formatSize, formatTime } from './Pane/utils'
 import { locale, t } from '../i18n'
 
 /** 超过这个大小的图片不解码：避免一次性占满显存 / 内存。 */
@@ -41,8 +43,13 @@ const HIGHLIGHT_LIMIT = 200_000
 const store = usePreviewStore()
 const ui = useUiStore()
 
-const item = computed(() => store.current)
-const kind = computed(() => store.kind)
+type ArchiveFilePreview = PreviewItem & { cacheId: string; displayPath: string }
+const archiveFilePreview = ref<ArchiveFilePreview | null>(null)
+const archiveParentItem = ref<PreviewItem | null>(null)
+let retainArchivePreview = false
+const item = computed(() => archiveFilePreview.value ?? archiveParentItem.value ?? store.current)
+const kind = computed(() => item.value?.kind ?? 'unsupported')
+const itemDisplayPath = computed(() => archiveFilePreview.value?.displayPath ?? item.value?.path ?? '')
 const imageRevision = ref(0)
 const assetUrl = computed(() => (item.value ? `${convertFileSrc(item.value.path)}${imageRevision.value ? `?edit=${imageRevision.value}` : ''}` : ''))
 
@@ -59,6 +66,8 @@ const kindIcon = computed<IconName>(() => {
       return 'view-details'
     case 'powerpoint':
       return 'monitor'
+    case 'archive':
+      return 'archive'
     default:
       return 'file'
   }
@@ -79,6 +88,101 @@ const wrap = ref(false)
 const copied = ref(false)
 let copiedTimer: number | undefined
 let loadToken = 0
+
+const archiveEntries = ref<{ path: string; size: number; isDir: boolean }[]>([])
+const archiveLoading = ref(false)
+const archiveError = ref<string | null>(null)
+const archivePath = ref('')
+const loadedArchivePath = ref('')
+let archiveToken = 0
+
+const archiveNodes = computed(() => {
+  const prefix = archivePath.value
+  const nodes = new Map<string, { path: string; size: number; isDir: boolean }>()
+  for (const entry of archiveEntries.value) {
+    const clean = entry.path.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '')
+    if (!clean || !clean.startsWith(prefix)) continue
+    const rest = clean.slice(prefix.length)
+    if (!rest) continue
+    const slash = rest.indexOf('/')
+    if (slash >= 0) {
+      const name = rest.slice(0, slash)
+      if (name) nodes.set(name, { path: `${prefix}${name}/`, size: 0, isDir: true })
+    } else {
+      const name = rest.replace(/\/$/, '')
+      if (name) nodes.set(name, { path: `${prefix}${name}${entry.isDir ? '/' : ''}`, size: entry.size, isDir: entry.isDir })
+    }
+  }
+  return [...nodes.values()]
+    .map((node) => ({ ...node, ext: archiveNodeExtension(node.path) }))
+    .sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.path.localeCompare(b.path, undefined, { numeric: true, sensitivity: 'base' }))
+})
+
+function archiveNodeExtension(path: string): string | null {
+  const name = path.replace(/\/$/, '').split('/').pop() ?? ''
+  const parts = name.split('.')
+  return parts.length > 1 ? parts[parts.length - 1] ?? null : null
+}
+
+const archiveBreadcrumbs = computed(() => {
+  const parts = archivePath.value.split('/').filter(Boolean)
+  return parts.map((name, index) => ({ name, path: `${parts.slice(0, index + 1).join('/')}/` }))
+})
+
+async function openArchiveNode(node: { path: string; size: number; isDir: boolean }) {
+  if (node.isDir) {
+    archivePath.value = node.path
+    return
+  }
+  const archive = store.current
+  if (!archive || archive.kind !== 'archive') return
+  try {
+    const extracted = await api.extractArchivePreviewFile(archive.path, node.path)
+    const parts = node.path.split('/').filter(Boolean)
+    const name = parts[parts.length - 1] ?? node.path
+    const ext = archiveNodeExtension(name)
+    archiveFilePreview.value = {
+      path: extracted.path,
+      cacheId: extracted.id,
+      displayPath: `${archive.path} → ${node.path}`,
+      name,
+      size: node.size,
+      modified: 0,
+      ext,
+      kind: previewKindOf(ext, name),
+    }
+    archiveParentItem.value = archive
+    retainArchivePreview = false
+  } catch (error) {
+    ui.setStatusText(t(`无法预览压缩包内文件：${String(error)}`, `Could not preview archive entry: ${String(error)}`))
+  }
+}
+
+function releaseArchiveFilePreview() {
+  const preview = archiveFilePreview.value
+  archiveFilePreview.value = null
+  if (preview && !retainArchivePreview) void api.removeArchivePreviewFile(preview.cacheId)
+  retainArchivePreview = false
+}
+
+function returnToArchive() {
+  const preview = archiveFilePreview.value
+  archiveFilePreview.value = null
+  if (preview && !retainArchivePreview) void api.removeArchivePreviewFile(preview.cacheId)
+  retainArchivePreview = false
+}
+
+function loadArchive(path: string) {
+  const token = ++archiveToken
+  if (loadedArchivePath.value !== path) archivePath.value = ''
+  loadedArchivePath.value = path
+  archiveLoading.value = true
+  archiveError.value = null
+  void api.listArchive(path).then(
+    (entries) => { if (token === archiveToken) archiveEntries.value = entries },
+    (error: unknown) => { if (token === archiveToken) archiveError.value = String(error) },
+  ).finally(() => { if (token === archiveToken) archiveLoading.value = false })
+}
 
 /** Markdown 的展示形态：默认渲染成文档，可切回源码。 */
 const mdView = ref<'preview' | 'source'>('preview')
@@ -222,6 +326,7 @@ const editableImage = computed(() => {
   const ext = (item.value?.ext ?? '').toLowerCase().replace(/^\./, '')
   return kind.value === 'image'
     && !store.isRemote
+    && !archiveFilePreview.value
     && (item.value?.size ?? Infinity) <= MAX_IMAGE_BYTES
     && ['png', 'jpg', 'jpeg', 'webp'].includes(ext)
 })
@@ -275,6 +380,10 @@ function resetView() {
   copied.value = false
   mdView.value = 'preview'
   codeHtml.value = ''
+  archiveEntries.value = []
+  archiveError.value = null
+  archiveLoading.value = false
+  archiveToken += 1
   hlToken += 1
   docLoading.value = false
   docError.value = null
@@ -583,12 +692,21 @@ function renderSheet(host?: HTMLElement) {
 }
 
 watch(
+  () => store.current?.path,
+  () => {
+    if (archiveFilePreview.value) releaseArchiveFilePreview()
+    archiveParentItem.value = null
+  },
+)
+
+watch(
   () => item.value?.path,
   () => {
     resetView()
     const target = item.value
     if (!target) return
     if (textual.value) loadText(target.path)
+    if (target.kind === 'archive') loadArchive(target.path)
     if (target.kind === 'image') imageLoading.value = true
     if (isOffice.value) void loadDocument(target)
   },
@@ -755,6 +873,7 @@ async function openExternal() {
   if (!target) return
   try {
     await openPath(target.path)
+    if (archiveFilePreview.value) retainArchivePreview = true
   } catch (error) {
     console.error('无法用默认应用打开', error)
   }
@@ -804,6 +923,8 @@ function onKeydown(event: KeyboardEvent) {
 
 function closePreview() {
   if (imageDirty.value && !window.confirm(t('当前图片有未保存改动，确定关闭并放弃？', 'This image has unsaved changes. Close and discard them?'))) return
+  releaseArchiveFilePreview()
+  archiveParentItem.value = null
   store.close()
 }
 
@@ -820,6 +941,7 @@ onBeforeUnmount(() => {
   observer = null
   onPanEnd()
   if (copiedTimer !== undefined) window.clearTimeout(copiedTimer)
+  releaseArchiveFilePreview()
 })
 </script>
 
@@ -830,7 +952,7 @@ onBeforeUnmount(() => {
         <MacWindowLights class="pv-lights" :close-only="true" @close="closePreview" />
         <div class="pv-title">
           <Icon :name="kindIcon" :size="15" class="pv-kind-icon" />
-          <span class="pv-name" :title="item.path">{{ item.name }}</span>
+          <span class="pv-name" :title="itemDisplayPath">{{ item.name }}</span>
         </div>
 
         <div class="pv-meta">
@@ -872,6 +994,7 @@ onBeforeUnmount(() => {
           <button type="button" class="pv-text-btn" :title="t('用默认应用打开')" @click="openExternal">
             <Icon name="external-link" :size="13" /><span>{{ t('打开') }}</span>
           </button>
+          <button v-if="archiveFilePreview" type="button" class="pv-text-btn" :title="t('返回压缩包', 'Back to archive')" @click.stop.prevent="returnToArchive">{{ t('返回压缩包', 'Back to archive') }}</button>
           <button v-if="!IS_MACOS" type="button" class="pv-close" :title="t('关闭（Esc）')" :aria-label="t('关闭预览')" @click="closePreview">
             <Icon name="x" :size="15" />
           </button>
@@ -1010,6 +1133,37 @@ onBeforeUnmount(() => {
             <iframe v-else class="pv-pdf" :src="assetUrl" :title="item.name" />
           </template>
 
+          <!-- 压缩包目录 -->
+          <div v-else-if="kind === 'archive'" class="pv-archive">
+            <div v-if="archiveLoading" class="pv-empty"><span class="pv-loading">{{ t('正在读取压缩包…', 'Reading archive…') }}</span></div>
+            <div v-else-if="archiveError" class="pv-empty">
+              <Icon name="alert-triangle" :size="28" />
+              <p class="pv-empty-title">{{ t('无法读取压缩包', 'Could not read archive') }}</p>
+              <p class="pv-empty-desc">{{ archiveError }}</p>
+            </div>
+            <div v-else-if="!archiveEntries.length" class="pv-empty">
+              <Icon name="archive" :size="30" />
+              <p class="pv-empty-title">{{ t('压缩包为空', 'Archive is empty') }}</p>
+            </div>
+            <div v-else class="pv-archive-list" data-native-context-menu>
+              <nav class="pv-archive-crumbs" :aria-label="t('压缩包路径', 'Archive path')">
+                <button type="button" @click="archivePath = ''">{{ item.name }}</button>
+                <template v-for="crumb in archiveBreadcrumbs" :key="crumb.path">
+                  <span>/</span><button type="button" @click="archivePath = crumb.path">{{ crumb.name }}</button>
+                </template>
+              </nav>
+              <div class="pv-archive-head"><span>{{ t('名称', 'Name') }}</span><span>{{ t('大小', 'Size') }}</span></div>
+              <button v-if="archivePath" type="button" class="pv-archive-row pv-archive-button" @click="archivePath = archivePath.split('/').filter(Boolean).slice(0, -1).join('/') + (archivePath.split('/').filter(Boolean).length > 1 ? '/' : '')">
+                <span class="pv-archive-path"><Icon name="folder" :size="15" />..</span><span class="pv-archive-size">—</span>
+              </button>
+              <button v-for="node in archiveNodes" :key="node.path" type="button" class="pv-archive-row pv-archive-button" :class="{ 'is-file': !node.isDir }" :title="node.path" @dblclick="openArchiveNode(node)" @keydown.enter="openArchiveNode(node)">
+                <span class="pv-archive-path"><span class="pv-archive-icon" :class="`k-${fileKind(node)}`"><FileIcon :path="node.path" :is-dir="node.isDir" :ext="node.ext" :size="15" /></span>{{ node.path.slice(archivePath.length).replace(/\/$/, '') }}</span>
+                <span class="pv-archive-size">{{ node.isDir ? '—' : formatSize(node.size) }}</span>
+              </button>
+              <div v-if="!archiveNodes.length" class="pv-archive-empty">{{ t('此文件夹为空', 'This folder is empty') }}</div>
+              </div>
+          </div>
+
           <!-- 其他格式 -->
           <div v-else class="pv-empty">
             <Icon name="file" :size="30" />
@@ -1049,7 +1203,7 @@ onBeforeUnmount(() => {
             <Icon :name="copied ? 'check' : 'copy'" :size="13" />{{ copied ? t('已复制') : t('复制内容') }}
           </button>
         </template>
-        <span class="pv-path" :title="item.path">{{ item.path }}</span>
+        <span class="pv-path" :title="itemDisplayPath">{{ itemDisplayPath }}</span>
         <span class="pv-hints">
           <template v-if="store.canNavigate">{{ t('← → 切换 · ') }}</template>
           {{ t('Esc / 空格 关闭') }}
@@ -1327,6 +1481,50 @@ onBeforeUnmount(() => {
   min-width: 0;
   min-height: 0;
 }
+
+.pv-archive {
+  width: min(920px, 100%);
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+}
+.pv-archive-list { min-width: 420px; }
+.pv-archive-head, .pv-archive-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 120px;
+  align-items: center;
+  gap: 16px;
+  padding: 9px 14px;
+}
+.pv-archive-head {
+  position: sticky;
+  top: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--fg-dim);
+  font-size: 0.82rem;
+}
+.pv-archive-row { border-bottom: 1px solid var(--border); font-size: 0.9rem; }
+.pv-archive-row:last-child { border-bottom: 0; }
+.pv-archive-button { width: 100%; color: var(--fg); text-align: left; background: transparent; cursor: default; }
+.pv-archive-button:not(:disabled):hover { background: var(--bg-hover); cursor: pointer; }
+.pv-archive-button:disabled { opacity: 1; }
+.pv-archive-path { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.pv-archive-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; }
+.pv-archive-icon.k-folder { color: var(--ico-folder); }
+.pv-archive-icon.k-doc { color: var(--ico-doc); }
+.pv-archive-icon.k-image { color: var(--ico-image); }
+.pv-archive-icon.k-video { color: var(--ico-video); }
+.pv-archive-icon.k-audio { color: var(--ico-audio); }
+.pv-archive-icon.k-archive { color: var(--ico-archive); }
+.pv-archive-icon.k-app { color: var(--ico-app); }
+.pv-archive-icon.k-code { color: var(--ico-code); }
+.pv-archive-icon.k-disc { color: var(--ico-disc); }
+.pv-archive-icon.k-file { color: var(--ico-file); }
+.pv-archive-size { color: var(--fg-dim); text-align: right; white-space: nowrap; }
 
 .pv-text {
   flex: 1;

@@ -38,6 +38,10 @@ once_cell = "1"
 
 # 文件系统遍历
 walkdir = "2"
+zip = { version = "4", default-features = false, features = ["deflate"] }
+tar = "0.4"
+flate2 = "1"
+unarc-rs = { version = "0.8", default-features = false }
 
 # AI 接入（Windows 走 SChannel，无需额外 C 依赖）；multipart 供网盘分片上传
 reqwest = { version = "0.12", features = ["json", "stream", "multipart"] }

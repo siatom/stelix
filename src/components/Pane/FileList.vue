@@ -801,6 +801,10 @@ async function openEntry(entry: FileEntry, countForFrequentDirectories = false) 
 
 async function onDblClick(entry: FileEntry) {
   cancelPendingRename()
+  if (!entry.isDir && isLocal.value) {
+    openPreview(entry)
+    return
+  }
   await openEntry(entry, true)
 }
 
@@ -945,6 +949,10 @@ const editingFolder = computed(
 function extOf(fileName: string): string {
   const dot = fileName.lastIndexOf('.')
   return dot > 0 ? fileName.slice(dot + 1).toLowerCase() : ''
+}
+
+function isSupportedArchive(path: string): boolean {
+  return /\.(zip|rar|7z|tar|tar\.gz|tgz|tar\.bz2|tbz|tbz2|bz2|gz|tar\.xz|txz|xz|tar\.zst|tzst|zst)$/i.test(path)
 }
 
 async function commitEdit(reopenFailed = false) {
@@ -1203,6 +1211,10 @@ function contextMenuItems(entry: FileEntry): { id: string; label: string }[] {
   // 重做只在撤销栈里确实有可重做项时出现（系统菜单不支持禁用项）。
   if (paneStore.canRedo) items.push({ id: 'redo', label: translate(`重做${paneStore.redoLabel}`, `Redo ${paneStore.redoLabel}`) })
   if (selected) {
+    items.push({ id: 'create-zip', label: translate('压缩和解压：创建 ZIP', 'Archive: create ZIP') })
+    if (selected === 1 && single && !single.isDir && isSupportedArchive(single.path)) {
+      items.push({ id: 'extract-archive', label: translate('压缩和解压：解压到文件夹', 'Archive: extract to folder') })
+    }
     items.push({ id: 'copy-name', label: translate(selected > 1 ? `复制文件名（${selected} 项）` : '复制文件名', selected > 1 ? `Copy file names (${selected} items)` : 'Copy file name') })
     items.push({ id: 'copy-path', label: translate(selected > 1 ? `复制路径（${selected} 项）` : '复制路径', selected > 1 ? `Copy paths (${selected} items)` : 'Copy path') })
     items.push({ id: 'duplicate', label: translate('复制副本', 'Duplicate') })
@@ -1302,6 +1314,21 @@ function handleCtxAction(id: string, entry: FileEntry) {
     }
     case 'preview':
       openPreview(entry)
+      return
+    case 'create-zip': {
+      const paths = [...props.tab.selected]
+      if (!paths.length) return
+      void api.createZip(paths).then(
+        (path) => { ui.setStatusText(translate(`已创建压缩包：${basename(path)}`, `Created archive: ${basename(path)}`)); void paneStore.refresh(props.paneId) },
+        (error) => ui.setStatusText(translate(`压缩失败：${String(error)}`, `Compression failed: ${String(error)}`)),
+      )
+      return
+    }
+    case 'extract-archive':
+      void api.extractArchive(entry.path).then(
+        (path) => { ui.setStatusText(translate(`已解压到：${basename(path)}`, `Extracted to: ${basename(path)}`)); void paneStore.refresh(props.paneId) },
+        (error) => ui.setStatusText(translate(`解压失败：${String(error)}`, `Extraction failed: ${String(error)}`)),
+      )
       return
     case 'copy-name':
       copySelectedText('name')

@@ -56,6 +56,11 @@ export const api = {
   updaterCheck: () => invoke<{ currentVersion: string; version: string; available: boolean; title: string; notes: string; releaseUrl: string; assetName: string | null; assetUrl: string | null; assetSize: number | null }>('updater_check'),
   updaterDownload: (url: string, name: string) => invoke<string>('updater_download', { url, name }),
   listDir: (path: string) => invoke<DirListing>('list_dir', { path }),
+  createZip: (paths: string[]) => invoke<string>('create_zip', { paths }),
+  extractArchive: (path: string) => invoke<string>('extract_archive', { path }),
+  listArchive: (path: string) => invoke<{ path: string; size: number; isDir: boolean }[]>('list_archive', { path }),
+  extractArchivePreviewFile: (path: string, entryPath: string) => invoke<{ id: string; path: string }>('extract_archive_preview_file', { path, entryPath }),
+  removeArchivePreviewFile: (id: string) => invoke<void>('remove_archive_preview_file', { id }),
   /** 在目录内按条件筛选条目（`recursive` 时遍历整个子树）。 */
   filterDir: (request: {
     path: string

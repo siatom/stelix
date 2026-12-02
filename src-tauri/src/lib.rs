@@ -4,6 +4,7 @@
 //! 各 workstream 只实现自己模块目录下的逻辑，**不要修改 command 签名**。
 
 mod ai_agent;
+mod archive;
 mod app_core;
 mod clipboard;
 mod cloud;
@@ -70,6 +71,35 @@ async fn list_dir(path: String) -> Result<DirListing, String> {
     tauri::async_runtime::spawn_blocking(move || fs_core::list_dir(&path))
         .await
         .map_err(|error| format!("目录读取任务失败: {error}"))?
+}
+
+#[tauri::command]
+async fn create_zip(paths: Vec<String>) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || archive::create_zip(&paths))
+        .await.map_err(|error| format!("压缩任务失败：{error}"))?
+}
+
+#[tauri::command]
+async fn extract_archive(path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || archive::extract(&path))
+        .await.map_err(|error| format!("解压任务失败：{error}"))?
+}
+
+#[tauri::command]
+async fn list_archive(path: String) -> Result<Vec<archive::ArchivePreviewEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || archive::list(&path))
+        .await.map_err(|error| format!("读取压缩包目录失败：{error}"))?
+}
+
+#[tauri::command]
+async fn extract_archive_preview_file(path: String, entry_path: String) -> Result<archive::ArchivePreviewFile, String> {
+    tauri::async_runtime::spawn_blocking(move || archive::extract_preview_file(&path, &entry_path))
+        .await.map_err(|error| format!("提取预览文件失败：{error}"))?
+}
+
+#[tauri::command]
+fn remove_archive_preview_file(id: String) -> Result<(), String> {
+    archive::remove_preview_file(&id)
 }
 
 #[tauri::command]
@@ -1490,6 +1520,11 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            create_zip,
+            extract_archive,
+            list_archive,
+            extract_archive_preview_file,
+            remove_archive_preview_file,
             list_dir,
             get_roots,
             eject_drive,

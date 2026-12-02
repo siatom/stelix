@@ -17,6 +17,7 @@ export type PreviewKind =
   | 'word'
   | 'excel'
   | 'powerpoint'
+  | 'archive'
   | 'unsupported'
 
 /** WebView2（Chromium）能直接解码的图片格式。 */
@@ -58,6 +59,7 @@ const TEXT_NAMES = new Set([
 ])
 
 export function previewKindOf(ext: string | null | undefined, name?: string): PreviewKind {
+  if (name && /\.(zip|rar|7z|tar|tar\.gz|tgz|tar\.bz2|tbz|tbz2|bz2|gz|tar\.xz|txz|xz|tar\.zst|tzst|zst)$/i.test(name)) return 'archive'
   const value = (ext ?? '').toLowerCase().replace(/^\./, '')
   if (value) {
     if (IMAGE_EXTS.has(value)) return 'image'
