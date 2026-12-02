@@ -1432,6 +1432,15 @@ function onGlobalKey(ev: KeyboardEvent) {
     return
   }
 
+  if (id === 'navigate-back' || id === 'navigate-forward' || id === 'navigate-up' || id === 'refresh') {
+    ev.preventDefault()
+    if (id === 'navigate-back') paneStore.goBack(props.paneId)
+    else if (id === 'navigate-forward') paneStore.goForward(props.paneId)
+    else if (id === 'navigate-up') void paneStore.goUp(props.paneId)
+    else void paneStore.refresh(props.paneId)
+    return
+  }
+
   // 标签页操作对本地 / 搜索 / 远程标签都适用。
   if (id === 'close-tab') {
     ev.preventDefault()

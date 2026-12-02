@@ -52,6 +52,10 @@ const IS_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.userAge
 export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   { id: 'new-tab', label: '新建标签页', group: 'tabs', default: { ctrl: true, key: 't' } },
   { id: 'close-tab', label: '关闭当前标签页', group: 'tabs', default: { ctrl: true, key: 'w' } },
+  { id: 'navigate-back', label: '后退', group: 'global', default: IS_MAC ? { ctrl: true, key: '[' } : { alt: true, key: 'arrowleft' } },
+  { id: 'navigate-forward', label: '前进', group: 'global', default: IS_MAC ? { ctrl: true, key: ']' } : { alt: true, key: 'arrowright' } },
+  { id: 'navigate-up', label: '上级目录', group: 'global', default: IS_MAC ? { ctrl: true, key: 'arrowup' } : { alt: true, key: 'arrowup' } },
+  { id: 'refresh', label: '刷新', group: 'global', default: IS_MAC ? { ctrl: true, key: 'r' } : { key: 'f5' } },
   { id: 'copy', label: '复制', group: 'files', default: { ctrl: true, key: 'c' } },
   { id: 'cut', label: '剪切', group: 'files', default: { ctrl: true, key: 'x' } },
   { id: 'paste', label: '粘贴', group: 'files', default: { ctrl: true, key: 'v' } },
@@ -210,7 +214,8 @@ export type AssignResult =
 
 function shortcutLabelEnglish(id: string, fallback: string): string {
   const labels: Record<string, string> = {
-    'new-tab': 'New tab', 'close-tab': 'Close current tab', copy: 'Copy', cut: 'Cut', paste: 'Paste',
+    'new-tab': 'New tab', 'close-tab': 'Close current tab', 'navigate-back': 'Back', 'navigate-forward': 'Forward',
+    'navigate-up': 'Parent folder', refresh: 'Refresh', copy: 'Copy', cut: 'Cut', paste: 'Paste',
     'copy-path': 'Copy path', 'copy-name': 'Copy file name', 'copy-to': 'Copy to…', 'move-to': 'Move to…',
     undo: 'Undo last action', redo: 'Redo', duplicate: 'Duplicate', rename: 'Rename',
     delete: 'Delete (move to Recycle Bin)', 'delete-permanent': 'Delete permanently (skip Recycle Bin)',
